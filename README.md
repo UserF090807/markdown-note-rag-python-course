@@ -1,6 +1,6 @@
 # Markdown 笔记 AI 检索汇总工具
 
-对应题目四。扫描本地 Markdown 笔记并生成本地索引；查询时先在标题、摘要、关键词中做包含匹配，再让 Ollama 只依据命中的正文片段回答并列出引用文件。
+对应题目四，作者胡育菲（学号 26029100124）。程序扫描本地 Markdown 笔记并用真实本地模型生成索引；查询时先做包含匹配，再让 `Qwen2.5-1.5B-Instruct` 只依据候选正文回答并列出引用。默认在 Python 进程内运行 Q4 ONNX 模型，不依赖云接口，也保留可选 Ollama 后端。
 
 ## 功能完成情况
 
@@ -18,16 +18,18 @@
 
 ## 环境与安装
 
-- Python 3.10 或更高版本（程序只用标准库，无需安装 Python 三方包）
-- Ollama，建议使用题目推荐的 `qwen2.5:1.5b-instruct`
-- 磁盘上约 1 GB 可用空间（主要用于 Ollama 模型）
+- Windows 10/11，Python 3.10 或更高，建议 8 GB 以上内存
+- 默认模型为 `Qwen2.5-1.5B-Instruct` 的 Q4 ONNX 权重，约占 1.7 GB
+- 依赖：`numpy`、`onnxruntime`、`tokenizers`
 
 ```powershell
-ollama serve
-ollama pull qwen2.5:1.5b-instruct
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+python scripts\download_model.py
 ```
 
-若 `ollama serve` 已作为后台服务运行，无需重复启动。第二条命令只需在首次使用时执行。
+下载脚本使用 `hf-mirror.com` 国内镜像并校验模型 SHA-256；权重位于 `.gitignore` 排除的 `models/`，不提交。
 
 ## 运行
 
@@ -58,9 +60,9 @@ python main.py --notes-dir notes
 | `--model` | 临时修改模型名 |
 | `--top-k` | 最多交给模型的候选数量，默认 5 |
 
-环境变量 `OLLAMA_MODEL`、`OLLAMA_BASE_URL`、`OLLAMA_TIMEOUT` 分别调整模型名、服务地址和超时秒数。`NOTE_RAG_TOP_K` 可设置默认候选数。
+`NOTE_RAG_BACKEND` 默认是 `onnx`，可改为 `ollama`；`NOTE_RAG_MODEL_DIR` 修改本地 ONNX 路径，`NOTE_RAG_TOP_K` 修改候选数。
 
-自动验收使用本地 HTTP 模拟服务，不依赖下载模型：
+15 项核心与 HTTP 协议测试使用固定回复，不依赖再次运行大模型：
 
 ```powershell
 python -m unittest discover -s tests -v
@@ -68,7 +70,7 @@ python -m unittest discover -s tests -v
 
 ## 示例输出
 
-真实大模型的措辞会随模型版本变化，流程和字段如下：
+真实 `Qwen2.5-1.5B-Instruct Q4 ONNX` 首次运行输出：
 
 ```text
 已复用索引：...\notes\data\index.json（3 篇笔记）
@@ -76,11 +78,11 @@ python -m unittest discover -s tests -v
 候选笔记：番茄工作法.md
 正在让模型依据候选材料整合答案...
 
-回答：根据笔记，番茄工作法把任务拆成若干个专注时段，一次通常持续 25 分钟；时段之间休息 5 分钟，每四个时段后安排较长休息。
+回答：一次番茄钟通常持续 25 分钟，中间不做与任务无关的事。
 引用笔记：番茄工作法.md
 ```
 
-若查询“番茄钟”，而索引中没有这个词，程序会在调用模型前输出“未找到：笔记中没有相关内容（未调用模型）”。
+若查询索引中不存在的“拖延症”，程序会在加载或调用模型前输出“命中候选：0 篇”和“未找到：笔记中没有相关内容（未调用模型）”。
 
 ## 索引结构
 
@@ -93,8 +95,8 @@ python -m unittest discover -s tests -v
     {
       "filename": "番茄工作法.md",
       "title": "番茄工作法",
-      "summary": "介绍番茄工作法的专注时段、休息节奏与记录方式。",
-      "keywords": ["番茄工作法", "专注", "时间管理", "休息"]
+      "summary": "番茄工作法是一种将任务拆分成专注时段的管理方法，每次持续25分钟。",
+      "keywords": ["番茄钟", "专注时段", "目标设定"]
     }
   ]
 }
@@ -107,6 +109,9 @@ python -m unittest discover -s tests -v
 ```text
 main.py          命令行参数、流程调度、交互模式与结果展示
 config.py        模型、服务地址、超时、候选数等设置
+local_llm.py     ONNX 模型加载、ChatML 提示和贪心生成
+backend.py       统一选择 ONNX 或 Ollama 客户端
+scripts/         国内镜像模型下载与校验脚本
 llm_client.py    Ollama /api/chat 请求、超时和协议解析
 storage.py       Markdown 读取、索引校验和原子保存
 indexer.py       摘要提示词、摘要 JSON 解析与索引构建
@@ -132,10 +137,11 @@ docs/images/      报告使用的流程图和运行截图
 
 ## 设计边界
 
-本项目的“检索”是题目要求的字面包含匹配，不做分词、同义词扩展或向量检索。因此“番茄工作法”能命中，而只存在于常识中的同义词“番茄钟”可能无法命中。候选按标题、摘要、关键词的命中次数排序，再按文件路径稳定排序；发给模型的只是相关段落附近的有界片段，并非整篇长文。
+本项目的“检索”是题目要求的字面包含匹配，不做分词、同义词扩展或向量检索。因此“番茄工作法”能命中，而索引中不存在的“拖延症”不会被语义联想为相关笔记。候选按标题、摘要、关键词的命中次数排序，再按文件路径稳定排序；发给模型的只是相关段落附近的有界片段，并非整篇长文。
 
 ## AI 使用说明
 
 本项目的需求分析、编码、测试与文档编写使用了 AI 编程助手，详细记录见报告“AI 辅助开发说明”。模型输出始终经过本地格式和来源编号校验；项目代码不包含密钥或个人笔记。
 
-作者：待填写　　完成日期：2026-12-14
+公开仓库：https://github.com/UserF090807/markdown-note-rag-python-course
+作者：胡育菲　　完成日期：2026-12-14
