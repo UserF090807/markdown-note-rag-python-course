@@ -13,6 +13,9 @@ class Settings:
     timeout: float = 60.0
     top_k: int = 5
     excerpt_length: int = 360
+    backend: str = "onnx"
+    local_model_dir: str = "models/qwen2.5-1.5b-instruct-onnx"
+    max_new_tokens: int = 160
 
 
 @dataclass(frozen=True)
@@ -37,4 +40,7 @@ def load_settings() -> Settings:
         timeout=timeout,
         top_k=top_k,
         excerpt_length=defaults.excerpt_length,
+        backend=os.getenv("NOTE_RAG_BACKEND", defaults.backend).strip().lower(),
+        local_model_dir=os.getenv("NOTE_RAG_MODEL_DIR", defaults.local_model_dir),
+        max_new_tokens=defaults.max_new_tokens,
     )

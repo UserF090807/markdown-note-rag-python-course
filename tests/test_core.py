@@ -90,6 +90,10 @@ class ModelFormatTests(unittest.TestCase):
         self.assertEqual(parse_rag_answer("回答\nSOURCES: 1，2"), ("回答", [1, 2]))
         self.assertEqual(parse_rag_answer(f"{NO_RESULT}\nSOURCES: 无"), (NO_RESULT, []))
 
+    def test_source_marker_on_same_line_is_accepted(self) -> None:
+        parsed = parse_rag_answer("一次番茄钟通常持续 25 分钟。 SOURCES: 1")
+        self.assertEqual(parsed, ("一次番茄钟通常持续 25 分钟。", [1]))
+
     def test_rag_answer_requires_sources(self) -> None:
         with self.assertRaisesRegex(LLMResponseError, "来源"):
             parse_rag_answer("没有按格式回答")

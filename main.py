@@ -7,7 +7,7 @@ from pathlib import Path
 from config import ConfigError, Settings, load_settings
 from errors import InputError, NoteRagError
 from indexer import build_index
-from llm_client import OllamaClient
+from backend import create_client
 from rag import answer_question
 from search import find_candidates
 from storage import ensure_notes_directory, load_index, read_markdown
@@ -43,7 +43,7 @@ def prepare_index(
 ) -> list[dict]:
     if rebuild or not index_path.exists():
         print("正在读取笔记并调用本地模型生成索引...")
-        entries = build_index(notes_dir, index_path, OllamaClient(settings))
+        entries = build_index(notes_dir, index_path, create_client(settings))
         print(f"索引已生成：{index_path}（{len(entries)} 篇笔记）")
         return entries
     entries = load_index(index_path)
@@ -69,7 +69,7 @@ def query_once(
     print("候选笔记：" + "、".join(entry["filename"] for entry in candidates))
     print("正在让模型依据候选材料整合答案...")
     answer, filenames = answer_question(
-        cleaned, candidates, bodies, OllamaClient(settings), settings.excerpt_length
+        cleaned, candidates, bodies, create_client(settings), settings.excerpt_length
     )
     print("\n回答：" + answer)
     print("引用笔记：" + ("、".join(filenames) if filenames else "无"))

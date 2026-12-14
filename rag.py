@@ -7,11 +7,11 @@ from errors import LLMResponseError
 from search import extract_excerpts
 
 NO_RESULT = "笔记中没有相关内容"
-RAG_SYSTEM_PROMPT = """你是严格的笔记问答助手。只能使用用户提供的候选笔记材料回答，不能使用外部知识，
-也不能补全材料没有说过的结论。候选材料编号对应来源。若材料不足以回答，正文只能写：
-笔记中没有相关内容
-若可以回答，先给出简洁中文回答，最后另起一行写：SOURCES: 编号
-例如 SOURCES: 1,2。没有内容时写 SOURCES: 无。不要输出其他来源格式。"""
+RAG_SYSTEM_PROMPT = """任务：根据候选材料回答中文问题。只能使用材料，不能使用外部知识。
+材料足够时必须概括材料事实，即使问题只是关键词也要回答。输出恰好两行：
+第一行写一句基于材料的中文答案；第二行只写 SOURCES: 1。
+只有材料完全无关时，第一行才写“笔记中没有相关内容”，第二行写 SOURCES: 无。
+不要重复问题或输出标题。"""
 
 
 def build_materials(
@@ -55,17 +55,25 @@ def answer_question(
 
 def parse_rag_answer(raw: str) -> tuple[str, list[int]]:
     lines = raw.strip().splitlines()
-    match = re.fullmatch(r"SOURCES\s*[:：]\s*(.+)", lines[-1].strip(), re.IGNORECASE) if lines else None
+    if not lines:
+        raise LLMResponseError("模型回答缺少约定的 SOURCES 来源行。")
+    last_line = lines[-1].strip()
+    match = re.search(r"SOURCES\s*[:：]\s*(.+)$", last_line, re.IGNORECASE)
     if match is None:
         raise LLMResponseError("模型回答缺少约定的 SOURCES 来源行。")
-    answer = "\n".join(lines[:-1]).strip()
+    answer_lines = list(lines[:-1])
+    answer_before_source = last_line[: match.start()].strip()
+    if answer_before_source:
+        answer_lines.append(answer_before_source)
+    answer = "\n".join(answer_lines).strip()
     if not answer:
         raise LLMResponseError("模型只返回来源，没有返回回答正文。")
-    source_text = match.group(1).strip()
+    source_text = match.group(1).strip().rstrip("。.!！")
     if source_text in {"无", "None", "none", ""}:
         source_ids: list[int] = []
     else:
-        parts = [part.strip() for part in re.split(r"[,，、\s]+", source_text) if part.strip()]
+        normalized = re.sub(r"材料编号\s*=\s*", "", source_text)
+        parts = [part.strip() for part in re.split(r"[,，、\s]+", normalized) if part.strip()]
         if not parts or not all(part.isdigit() for part in parts):
             raise LLMResponseError("模型来源行不是合法的材料编号。")
         source_ids = [int(part) for part in parts]

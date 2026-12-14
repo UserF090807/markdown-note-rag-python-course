@@ -1,2 +1,4 @@
-# 本项目只使用 Python 标准库，无第三方依赖。
-# Ollama 是独立运行的本地服务，安装方法见 README.md。
+# 本地 ONNX 推理后端（默认）
+numpy>=1.26
+onnxruntime>=1.20
+tokenizers>=0.20
